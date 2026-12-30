@@ -1,0 +1,86 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">
+<title>Backyard Mowdown</title>
+<style>
+  *{box-sizing:border-box;-webkit-tap-highlight-color:transparent} html,body{width:100%;height:100%;margin:0;overflow:hidden;background:#111;font-family:"Courier New",monospace;touch-action:none;overscroll-behavior:none;-webkit-user-select:none;user-select:none}
+  canvas{display:block;width:100%;height:100%;image-rendering:pixelated}
+  #hud{position:fixed;left:18px;right:18px;top:14px;color:#fff;text-shadow:2px 2px #172415;pointer-events:none;font-weight:bold}
+  .toprow{display:flex;justify-content:space-between;align-items:flex-start}
+  #title{font-size:18px;color:#ffe86b;letter-spacing:1px}
+  #mission{margin-top:7px;font-size:13px;color:#fff}
+  #progressBox{width:220px}
+  #percent{text-align:right;font-size:16px;margin-bottom:5px}
+  #bar{height:16px;border:3px solid #172415;background:#33452b;padding:2px}
+  #fill{height:100%;width:0;background:#65cf39}
+  #fuelWrap{position:fixed;left:18px;bottom:18px;width:170px;color:white;text-shadow:2px 2px #172415;font-size:13px}
+  #fuelShell{height:18px;border:3px solid #172415;background:#3b3421;margin-top:5px;padding:2px}
+  #fuel{height:100%;width:100%;background:#ffcf38}
+  #message{position:fixed;inset:0;display:grid;place-content:center;text-align:center;color:white;text-shadow:3px 3px #1a2718;pointer-events:none}
+  #message .panel{background:rgba(18,35,19,.88);border:4px solid #dce8bc;padding:24px 28px;min-width:min(420px,84vw);box-shadow:8px 8px 0 rgba(0,0,0,.35)}
+  #message h1{font-size:32px;margin:0 0 10px;color:#ffe86b}#message p{font-size:14px;margin:8px 0}#message button{pointer-events:auto;margin-top:12px;border:3px solid #fff;background:#64ba38;color:white;font:900 15px "Courier New",monospace;padding:10px 18px;box-shadow:4px 4px #1b3b16;cursor:pointer}
+  #controls{position:fixed;right:max(10px,env(safe-area-inset-right));bottom:max(10px,env(safe-area-inset-bottom));width:170px;height:170px;display:none}
+  .pad{position:absolute;width:54px;height:54px;border:3px solid rgba(255,255,255,.8);background:rgba(16,29,18,.72);color:white;font-size:24px;text-align:center;line-height:48px;border-radius:12px;user-select:none;touch-action:none}
+  .pad.active{background:rgba(101,207,57,.88);transform:scale(.94)}
+  #up{left:58px;top:0}#down{left:58px;bottom:0}#left{left:0;top:58px}#right{right:0;top:58px}
+  @media(pointer:coarse),(max-width:900px){#controls{display:block}#hud{left:max(10px,env(safe-area-inset-left));right:max(10px,env(safe-area-inset-right));top:max(8px,env(safe-area-inset-top))}#fuelWrap{left:max(12px,env(safe-area-inset-left));bottom:max(14px,env(safe-area-inset-bottom))}.toprow{align-items:flex-start}}
+  @media(max-width:600px){#title{font-size:13px}#mission{font-size:10px}#progressBox{width:110px}#percent{font-size:13px}#fuelWrap{width:105px;font-size:11px}#message .panel{padding:18px 16px}#message h1{font-size:24px}#message p{font-size:12px}#message button{min-height:48px}}
+  @media(max-height:500px){#controls{width:150px;height:150px}.pad{width:48px;height:48px;line-height:42px;font-size:22px}#up{left:51px}#down{left:51px}#left{top:51px}#right{top:51px}#fuelWrap{width:100px}#message h1{font-size:21px}}
+</style>
+</head>
+<body>
+<canvas id="game"></canvas>
+<div id="hud"><div class="toprow"><div><div id="title">BACKYARD MOWDOWN</div><div id="mission">MOW THE FRONT LAWN</div></div><div id="progressBox"><div id="percent">0%</div><div id="bar"><div id="fill"></div></div></div></div></div>
+<div id="fuelWrap">FUEL<div id="fuelShell"><div id="fuel"></div></div></div>
+<div id="message"><div class="panel"><h1 id="msgTitle">SATURDAY, 10:05 AM</h1><p id="msgText">Cut the grass. Avoid the flower beds.</p><button id="startBtn">START MOWING</button></div></div>
+<div id="controls"><div class="pad" id="up">▲</div><div class="pad" id="left">◀</div><div class="pad" id="right">▶</div><div class="pad" id="down">▼</div></div>
+<script>
+const canvas=document.getElementById('game'),ctx=canvas.getContext('2d');
+let W,H,DPR=1; function resize(){DPR=Math.min(devicePixelRatio||1,1.5);W=innerWidth;H=innerHeight;canvas.width=W*DPR;canvas.height=H*DPR;ctx.setTransform(DPR,0,0,DPR,0,0)} addEventListener('resize',resize);resize();
+const keys={};addEventListener('keydown',e=>{keys[e.key.toLowerCase()]=true;if(['ArrowUp','ArrowDown','ArrowLeft','ArrowRight',' '].includes(e.key))e.prevent.preventDefault()});addEventListener('keyup',e=>keys[e.key.toLower]=false);
+const world={w:720,h:520};
+let cam={x:0,y:0}, player={x:360,y:420,a:0,r:14}, fuel=100, mowed=new Set(), playing=false, won=false, time=0;
+const obstacles=[];function addFlower(x,y,w,h){obstacles.push({x,y,w,h,type:'flower'})}addFlower(80,70,150,85);addFlower(490,76,145,95);addFlower(78,300,105,65);addFlower(540,295,95,65);
+const fuelPacks=[{x:220,y:200,taken:false},{x:610,y:420,taken:false},{x:650,y:210,taken:false}];
+function reset(){player={x:360,y:420,a:0,r:14};fuel=100;mowed=new Set();won=false;playing=true;fuelPacks.forEach(p=>p.taken=false);document.getElementById('message').style.display='none'}
+function projected(){return{x:W/2-(player.x-cam.x),y:H/2-(player.y-cam.y)}}
+function update(){if(!playing)return;time++;
+ let dx=0,dy=0;if(keys.arrowleft||keys.a||keys.left)dx--;if(keys.arrowright||keys.d||keys.right)dx++;if(keys.arrowup||keys.w||keys.up)dy--;if(keys.arrowdown||keys.s||keys.down)dy++;
+ const len=Math.hypot(dx,dy);if(len){dx/=len;dy/=len;player.a=Math.atan2(dy,dx);let nx=player.x+dx*2.15,ny=player.y+dy*2.15;let blocked=false;for(const o of obstacles){if(nx>o.x-14&&nx<o.x+o.w+14&&ny>o.y-14&&ny<o.y+o.h+14)blocked=true}if(!blocked){player.x=Math.max(18,Math.min(world.w-18,nx));player.y=Math.max(18,Math.min(world.h-18,ny));fuel-=.018}}
+ // mowing grid
+ const gx=Math.floor(player.x/20)*20,gy=Math.floor(player.y/20)*20;for(let y=-20;y<=20;y+=20)for(let x=-20;x<=20;x+=20){let px=gx+x,py=gy+y;if(px>=0&&px<world.w&&py>=0&&py<world.h){let hit=false;for(const o of obstacles)if(px>o.x&&px<o.x+o.w&&py>o.y&&py<o.y+o.h)hit=true;if(!hit)mowed.add(px+','+py)}}
+ for(const p of fuelPacks){if(!p.taken&&Math.hypot(player.x-p.x,player.y-p.y)<24){p.taken=true;fuel=Math.min(100,fuel+28)}}
+ fuel=Math.max(0,fuel);if(fuel<=0){playing=false;show('OUT OF FUEL','The lawn won this time.','TRY AGAIN')}
+ let cut=mowed.size,total=0;for(let y=10;y<world.h;y+=20)for(let x=10;x<world.w;x+=20){let hit=false;for(const o of obstacles)if(x>o.x&&x<o.x+o.w&&y>o.y&&y<o.y+o.h)hit=true;if(!hit)total++}let pct=Math.floor(cut/total*100);
+ if(pct>=82&&!won){won=true;playing=false;show('LAWN COMPLETE','You cleared '+pct+'% of the yard.','MOW AGAIN')}}
+function show(title,text,btn){document.getElementBy('message');document.getElementById('message').style.display='grid';document.getElementById('msgTitle').textContent=title;document.getElementById('msgText').textContent=text;document.getElementById('startBtn').textContent=btn}
+ document.getElementById('startBtn').onclick=reset;
+let touchDir={left:false,right:false,up:false,down:false};for(const id of ['up','down','left','right']){const el=document.getElementById(id);const press=e=>{e.preventDefault();touchDir[id]=true;keys[id]=true;el.classList.add('active');if(el.setPointerCapture&&e.pointerId!=null)el.setPointerCapture(e.pointerId)};const release=e=>{if(e)e.preventDefault();touchDir[id]=false;keys[id]=false;el.classList.remove('active')};el.addEventListener('pointerdown',press,{passive:false});el.addEventListener('pointerup',release,{passive:false});el.addEventListener('pointercancel',release,{passive:false});el.addEventListener('lostpointercapture',release,{passive:false})}
+function draw(){ctx.fillStyle='#74a950';ctx.fillRect(0,0,W,H);
+ // soft fixed camera with world clipping
+ cam.x=player.x;cam.y=player.y;
+ const ox=W/2-cam.x,oy=H/2-cam.y;
+ ctx.save();ctx.translate(ox,oy);
+ // yard
+ ctx.fillStyle='#63a64a';ctx.fillRect(0,0,world.w,world.h);ctx.strokeStyle='#2f6f3b';ctx.lineWidth=7;ctx.strokeRect(0,0,world.w,world.h);
+ // lawn tile grid and mowing marks
+ for(let y=10;y<world.h;y+=20)for(let x=10;x<world.w;x+=20){let cx=x,cy=y,hit=false;for(const o of obstacles)if(cx>o.x&&cx<o.x+o.w&&cy>o.y&&cy<o.y+o.h)hit=true;if(!hit){ctx.fillStyle=(Math.floor(x/20)+Math.floor(y/20))%2?'#69ad4d':'#5da044';ctx.fillRect(cx-10,cy-10,20,20);if(mowed.has(cx-10+','+(cy-10))){ctx.fillStyle='#b0a75e';ctx.fillRect(cx-9,cy-9,18,18)}}}
+ // fence and house hint
+ ctx.fillStyle='#c8b38b';ctx.fillRect(-10,-10,740,28);ctx.fillStyle='#e9dec1';ctx.fillRect(-4,-4,728,16);
+ for(let x=0;x<720;x+=32){ctx.fillStyle='#bba77f';ctx.fillRect(x,-10,5,28)}
+ // obstacles
+ for(const o of obstacles){ctx.fillStyle='#503c2d';ctx.fillRect(o.x-5,o.y-5,o.w+10,o.h+10);for(let y=o.y+12;y<o.y+o.h;y+=24)for(let x=o.x+12;x<o.x+o.w;x+=24){ctx.fillStyle=(x+y)%3?'#5dca43':'#ebd647';ctx.fillRect(x-8,y-8,16,16);ctx.fillStyle='#d96575';ctx.fillRect(x-5,y-5,10,10)}}
+ // fuel cans
+ for(const p of fuelPacks)if(!p.taken){ctx.fillStyle='#d4a52a';ctx.fillRect(p.x-10,p.y-12,20,24);ctx.fillStyle='#a82722';ctx.fillRect(p.x-5,p.y-15,10,6);ctx.fillStyle='#f7d64a';ctx.fillRect(p.x-6,p.y-8,12,16)}
+ // mower shadows and mower
+ ctx.save();ctx.translate(player.x,player.y);ctx.rotate(player.a);ctx.fillStyle='rgba(30,38,20,.35)';ctx.fillRect(-18,-11,38,26);ctx.fillStyle='#e2b52d';ctx.fillRect(-15,-13,25,26);ctx.fillStyle='#2c3030';ctx.fillRect(-18,-16,12,32);ctx.fillRect(8,-15,12,30);ctx.fillStyle='#d64735';ctx.fillRect(-11,-11,20,22);ctx.fillStyle='#f5d967';ctx.fillRect(-7,-8,12,16);ctx.fillStyle='#40484a';ctx.fillRect(-21,-19,5,38);ctx.restore();ctx.restore();
+ // camera bounds fill
+ ctx.fillStyle='rgba(30,70,35,.18)';ctx.fillRect(0,0,W,H);
+ updateHud();requestAnimationFrame(draw)}
+function updateHud(){let total=0,cut=0;for(let y=10;y<world.h;y+=20)for(let x=10;x<world.w;x+=20){let hit=false;for(const o of obstacles)if(x>o.x&&x<o.x+o.w&&y>o.y&&y<o.y+o.h)hit=true;if(!hit){total++;if(mowed.has((x-10)+','+(y-10)))cut++}}let pct=Math.min(100,Math.floor(cut/total*100));document.getElementById('percent').textContent=pct+'%';document.getElementById('fill').style.width=pct+'%';document.getElementById('fuel').style.width=fuel+'%';document.getElementById('fuel').style.background=fuel<25?'#e44b35':'#ffcf38'}
+draw();
+</script>
+</body>
+</html>
